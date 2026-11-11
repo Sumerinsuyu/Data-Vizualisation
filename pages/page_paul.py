@@ -61,6 +61,5 @@ def bar_chart(df):
 
 st.write("# Paul")
 df = load_data()
-st.dataframe(df.head(1))
 
 st.plotly_chart(bar_chart(df))
