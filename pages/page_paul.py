@@ -49,6 +49,7 @@ def build_bar_chart(counts, states):
         },
         title="Monthly cases in the 10 states with the most cases",
         labels={"res_state": "State", "cases": "Cases", "case_month": "Month", "status": ""},
+        template="plotly_white"
     )
 
 
@@ -62,4 +63,6 @@ def bar_chart(df):
 st.write("# Paul")
 df = load_data()
 
-st.plotly_chart(bar_chart(df))
+with st.container(border=True):
+    st.plotly_chart(bar_chart(df))
+    st.caption("Bar chart for the states with the most cases of COVID across US over time")

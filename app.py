@@ -18,6 +18,7 @@ def init_sidebar():
         st.Page("pages/page_ali.py", title="Ali's page")
     ])
 
+st.set_page_config(layout="wide")
 init_page()
 pg = init_sidebar()
 pg.run()
