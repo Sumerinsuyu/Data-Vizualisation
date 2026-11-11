@@ -2,6 +2,8 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
+from utils.colors import NEUTRAL, PRIMARY
+
 
 @st.cache_data
 def load_data():
@@ -15,11 +17,11 @@ def get_top_states(df):
 def count_cases_per_month(df, states):
     return (
         df.query("res_state in @states")
-          .groupby(["case_month", "res_state"])
-          .size()
-          .unstack(fill_value=0)
-          .stack()
-          .reset_index(name="cases")
+        .groupby(["case_month", "res_state"])
+        .size()
+        .unstack(fill_value=0)
+        .stack()
+        .reset_index(name="cases")
     )
 
 
@@ -40,7 +42,7 @@ def build_bar_chart(counts, states):
         x="res_state",
         y="cases",
         color="status",
-        color_discrete_map={"Most cases": "#d62728", "Other states": "#b0b0b0"},
+        color_discrete_map={"Most cases": PRIMARY, "Other states": NEUTRAL},
         animation_frame="case_month",
         range_y=[0, 1200],
         category_orders={
@@ -49,7 +51,6 @@ def build_bar_chart(counts, states):
         },
         title="Monthly cases in the 10 states with the most cases",
         labels={"res_state": "State", "cases": "Cases", "case_month": "Month", "status": ""},
-        template="plotly_white"
     )
 
 
@@ -60,9 +61,23 @@ def bar_chart(df):
     return build_bar_chart(counts, top_states)
 
 
-st.write("# Paul")
+st.write("# Geography and time")
+st.subheader("A shifting map: which state carried the pandemic, month by month")
+st.markdown("""*Over four years, the state with the most COVID-19 cases changed again and again.
+            Ten states account for almost half of the cases in our sample, and following them month
+            by month shows how the virus moved across the country.*""")
+st.markdown("""When the first cases appear in our data in March 2020, Pennsylvania is in front, with
+            only 25 cases. A month later Florida takes the lead, and by July 2020 Ohio is ahead.
+            No single state stays on top for long in the first year. Texas then becomes the most
+            consistent leader. It is first in 12 of the 52 months, including the whole winter of
+            2020–21 and again in August 2021. New York comes next, leading in 9 months. As the virus
+            spreads, the lead keeps moving: North Carolina in September 2021, Illinois in
+            December 2021. Then January 2022 breaks every record. During the Omicron wave, the
+            sample records 16,569 cases in a single month, nearly three times its next-highest
+            month. California's bar reaches 1,084 cases, the highest of any state in any month of
+            the period. After that, the bars shrink, and by mid-2024 only a handful of cases
+            remain.""")
 df = load_data()
-
 with st.container(border=True):
     st.plotly_chart(bar_chart(df))
     st.caption("Bar chart for the states with the most cases of COVID across US over time")
