@@ -45,7 +45,7 @@ def build_bar_chart(counts, states):
         color="status",
         color_discrete_map={"Most cases": PRIMARY, "Other states": NEUTRAL},
         animation_frame="case_month",
-        range_y=[0, 1200],
+        range_y=[0, counts["cases"].max()],
         category_orders={
             "res_state": list(states),
             "status": ["Most cases", "Other states"],
