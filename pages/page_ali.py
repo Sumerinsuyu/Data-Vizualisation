@@ -262,3 +262,123 @@ def show_sunburst_section(df):
 
 
 show_sunburst_section(df)
+
+
+def hospitalization_table(df, min_cases=1):
+    data = known(df, ["race", "ethnicity", "hosp_yn"])
+    data = data.assign(hosp=data["hosp_yn"].eq("Yes"))
+    table = (
+        data.groupby(["race", "ethnicity"])
+        .agg(cases=("hosp", "size"), hospitalized=("hosp", "sum"))
+        .reset_index()
+    )
+    table = table[table["cases"] >= min_cases].copy()
+    table["hosp_rate"] = table["hospitalized"] / table["cases"] * 100
+    table["group"] = table["race"] + " / " + table["ethnicity"]
+    return table
+
+
+def build_treemap(df, hide_unknown, color_by_rate):
+    if color_by_rate:
+        table = hospitalization_table(df)
+        return px.treemap(
+            table,
+            path=[px.Constant("All cases"), "race", "ethnicity"],
+            values="cases",
+            color="hosp_rate",
+            color_continuous_scale=[LIGHT, PRIMARY],
+            title="Known cases by race and ethnicity, coloured by hospitalization rate",
+            labels={"hosp_rate": "Hospitalized (%)"},
+        )
+    cols = ["race", "ethnicity", "hosp_yn"]
+    data = known(df, cols) if hide_unknown else df[cols].fillna("Missing")
+    counts = data.groupby(cols).size().reset_index(name="cases")
+    return px.treemap(
+        counts,
+        path=[px.Constant("All cases")] + cols,
+        values="cases",
+        color="hosp_yn",
+        color_discrete_map=OUTCOME_COLORS,
+        title="Cases split by race, ethnicity and hospitalization",
+    )
+
+
+def build_rate_bars(table):
+    table = table.sort_values("hosp_rate").copy()
+    table["flag"] = "Other groups"
+    table.loc[table["hosp_rate"].idxmax(), "flag"] = "Highest rate"
+    table["label"] = table["hosp_rate"].round(1).astype(str) + "% (n=" + table["cases"].astype(str) + ")"
+    return px.bar(
+        table,
+        x="hosp_rate",
+        y="group",
+        orientation="h",
+        color="flag",
+        text="label",
+        color_discrete_map={"Highest rate": PRIMARY, "Other groups": NEUTRAL},
+        category_orders={"group": list(table["group"])},
+        hover_data={"cases": ":,", "hospitalized": ":,", "hosp_rate": ":.2f", "label": False, "flag": False},
+        title="Hospitalization rate by group",
+        labels={"hosp_rate": "Hospitalized (%)", "group": ""},
+    )
+
+
+def show_treemap_section(df):
+    st.subheader("Severity gaps: hospitalization by race and ethnicity")
+    if hospitalization_table(df).empty:
+        st.info("No cases with a known race, ethnicity and hospitalization status in this selection.")
+        return
+
+    col_a, col_b, col_c = st.columns([2, 2, 2])
+    view = col_a.radio("Colour the treemap by", ["Hospitalization status", "Hospitalization rate"], horizontal=True)
+    hide_unknown = col_b.checkbox("Hide Missing/Unknown values", value=True, key="tree_known")
+    min_cases = col_c.slider("Minimum known cases per group (bar chart)", 10, 500, 100, step=10)
+
+    ranked = hospitalization_table(df, min_cases)
+    if len(ranked) >= 2:
+        ranked = ranked.sort_values("hosp_rate")
+        st.markdown(
+            f"Among groups with at least **{min_cases}** known cases, hospitalization ranges from "
+            f"**{ranked['hosp_rate'].iloc[0]:.1f}%** ({ranked['group'].iloc[0]}) to "
+            f"**{ranked['hosp_rate'].iloc[-1]:.1f}%** ({ranked['group'].iloc[-1]})."
+        )
+    left, right = st.columns([3, 2])
+    with left.container(border=True):
+        fig_tree = build_treemap(df, hide_unknown, view.endswith("rate"))
+        fig_tree.update_traces(
+            textinfo="label+percent parent",
+            hovertemplate="%{label}<br>Cases: %{value:,}<br>%{percentParent:.1%} of parent<extra></extra>",
+        )
+        fig_tree.update_layout(height=600)
+        st.plotly_chart(fig_tree)
+        st.caption("Treemap: race > ethnicity > hospitalized (click a block to drill down)")
+    with right.container(border=True):
+        if len(ranked) >= 2:
+            fig_bar = build_rate_bars(ranked)
+            fig_bar.update_traces(textposition="outside", cliponaxis=False)
+            fig_bar.update_layout(height=600, legend_title_text="")
+            fig_bar.update_xaxes(ticksuffix="%")
+            st.plotly_chart(fig_bar)
+        else:
+            st.info("Lower the minimum number of cases to see more groups.")
+        st.caption("Bars: share hospitalized among cases with a known status, with the number of cases (n)")
+    st.caption(
+        "Most cases have no recorded hospitalization status, so rates use only cases where hosp_yn is known."
+    )
+
+
+show_treemap_section(df)
+
+
+def data_quality_table(df):
+    columns = ["age_group", "sex", "race", "ethnicity", "hosp_yn", "death_yn"]
+    rows = []
+    for col in columns:
+        n_known = len(known(df, [col]))
+        rows.append({"Column": col, "Known values": n_known, "Known (%)": round(n_known / len(df) * 100, 1)})
+    return pd.DataFrame(rows)
+
+
+with st.expander("Data quality: how many cases have a known value?"):
+    st.dataframe(data_quality_table(df), hide_index=True)
+    st.caption("Missing, Unknown and empty values are excluded from the charts' rates.")
