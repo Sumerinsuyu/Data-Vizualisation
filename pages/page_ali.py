@@ -167,3 +167,98 @@ def show_line_section(df):
 
 
 show_line_section(df)
+
+
+def build_sunburst(df, hide_unknown):
+    cols = ["age_group", "sex", "death_yn"]
+    data = known(df, cols) if hide_unknown else df[cols].fillna("Missing")
+    counts = data.groupby(cols).size().reset_index(name="cases")
+    return px.sunburst(
+        counts,
+        path=cols,
+        values="cases",
+        color="death_yn",
+        color_discrete_map=OUTCOME_COLORS,
+        title="Cases split by age group, sex and death outcome",
+    )
+
+
+def death_rate_table(df):
+    data = known(df, ["age_group", "sex", "death_yn"])
+    data = data.assign(died=data["death_yn"].eq("Yes"))
+    table = (
+        data.groupby(["age_group", "sex"])
+        .agg(cases=("died", "size"), deaths=("died", "sum"))
+        .reset_index()
+    )
+    table["death_rate"] = table["deaths"] / table["cases"] * 100
+    table["label"] = table["death_rate"].round(1).astype(str) + "% (n=" + table["cases"].astype(str) + ")"
+    return table
+
+
+def build_death_rate_bars(table):
+    return px.bar(
+        table,
+        x="age_group",
+        y="death_rate",
+        color="sex",
+        barmode="group",
+        text="label",
+        color_discrete_map={"Female": PRIMARY, "Male": NEUTRAL},
+        category_orders={"age_group": order_ages(table["age_group"].unique())},
+        hover_data={"cases": ":,", "deaths": ":,", "death_rate": ":.2f", "label": False},
+        title="Death rate by age group and sex",
+        labels={"age_group": "Age group", "death_rate": "Death rate (%)", "sex": "Sex"},
+    )
+
+
+def show_sunburst_section(df):
+    st.subheader("Who dies: age, then sex, then outcome")
+    table = death_rate_table(df)
+    if table.empty:
+        st.info("No cases with a known age, sex and outcome in this selection.")
+        return
+
+    n_known, n_deaths = int(table["cases"].sum()), int(table["deaths"].sum())
+    by_age = table.groupby("age_group")[["cases", "deaths"]].sum()
+    by_age["rate"] = by_age["deaths"] / by_age["cases"] * 100
+    by_age = by_age.sort_values("rate")
+    sentence = (
+        f"Among the **{n_known:,}** cases with a known outcome (**{n_deaths:,}** deaths), the death "
+        f"rate is highest for **{by_age.index[-1]}** (**{by_age['rate'].iloc[-1]:.1f}%**) and lowest "
+        f"for **{by_age.index[0]}** (**{by_age['rate'].iloc[0]:.2f}%**)."
+    )
+    by_sex = table.groupby("sex")[["cases", "deaths"]].sum()
+    if {"Female", "Male"} <= set(by_sex.index):
+        rates = by_sex["deaths"] / by_sex["cases"] * 100
+        sentence += (
+            f" Men: **{rates['Male']:.1f}%**, women: **{rates['Female']:.1f}%** "
+            "(older groups are over-represented among deaths, so compare within an age group)."
+        )
+    st.markdown(sentence)
+
+    hide_unknown = st.checkbox("Hide Missing/Unknown values in the sunburst", value=True, key="sun_known")
+    left, right = st.columns([3, 2])
+    with left.container(border=True):
+        fig_sun = build_sunburst(df, hide_unknown)
+        fig_sun.update_traces(
+            textinfo="label+percent parent",
+            hovertemplate="%{label}<br>Cases: %{value:,}<br>%{percentParent:.1%} of parent<extra></extra>",
+        )
+        fig_sun.update_layout(height=600)
+        st.plotly_chart(fig_sun)
+        st.caption("Sunburst: age group > sex > death (click a slice to zoom in, click the centre to go back)")
+    with right.container(border=True):
+        fig_bar = build_death_rate_bars(table)
+        fig_bar.update_traces(textposition="outside", cliponaxis=False)
+        fig_bar.update_layout(height=600, legend_title_text="")
+        fig_bar.update_yaxes(ticksuffix="%")
+        st.plotly_chart(fig_bar)
+        st.caption("Bars: death rate among cases with a known outcome, with the number of cases (n)")
+    st.caption(
+        "Most cases have no recorded outcome, so rates are based only on cases where death_yn is known. "
+        "Small groups (low n) can swing a lot."
+    )
+
+
+show_sunburst_section(df)
