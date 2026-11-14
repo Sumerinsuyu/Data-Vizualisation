@@ -10,6 +10,7 @@ def load_data():
     return pd.read_csv("data/covid_us_sample.csv")
 
 
+### Bar chart ###
 def get_top_states(df):
     return df["res_state"].value_counts().head(10).index
 
@@ -61,6 +62,23 @@ def bar_chart(df):
     return build_bar_chart(counts, top_states)
 
 
+### Map chart ###
+def list_state(df):
+    return df["res_state"].value_counts().reset_index(name="cases")
+
+
+def map_chart(df):
+    counts = list_state(df)
+    return px.choropleth(
+        counts,
+        locations="res_state",
+        locationmode="USA-states",
+        color="cases",
+        scope="usa"
+    )
+
+
+df = load_data()
 st.write("# Geography and time")
 st.subheader("A shifting map: which state carried the pandemic, month by month")
 st.markdown("""*Over four years, the state with the most COVID-19 cases changed again and again.
@@ -77,7 +95,13 @@ st.markdown("""When the first cases appear in our data in March 2020, Pennsylvan
             month. California's bar reaches 1,084 cases, the highest of any state in any month of
             the period. After that, the bars shrink, and by mid-2024 only a handful of cases
             remain.""")
-df = load_data()
+
+### Bar chart ###
 with st.container(border=True):
     st.plotly_chart(bar_chart(df))
     st.caption("Bar chart for the states with the most cases of COVID across US over time")
+
+### Map chart ###
+with st.container(border=True):
+    st.plotly_chart(map_chart(df))
+    st.caption("Map chart with the total number of cases per state")
