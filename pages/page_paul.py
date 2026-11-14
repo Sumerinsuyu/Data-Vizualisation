@@ -67,19 +67,26 @@ def list_state(df):
     return df["res_state"].value_counts().reset_index(name="cases")
 
 
-def map_chart(df):
+def map_chart(df, month=None):
+    if month is not None:
+        df = df[df["case_month"] == month]
     counts = list_state(df)
     return px.choropleth(
         counts,
         locations="res_state",
         locationmode="USA-states",
         color="cases",
-        scope="usa"
+        color_continuous_scale=["#FFFFFF", PRIMARY],
+        scope="usa",
+        labels={"res_state": "State", "cases": "Cases"},
+        title=f"COVID-19 cases per state in {month}" if month else "Total COVID-19 cases per state",
     )
 
 
 df = load_data()
 st.write("# Geography and time")
+
+### Bar chart ###
 st.subheader("A shifting map: which state carried the pandemic, month by month")
 st.markdown("""*Over four years, the state with the most COVID-19 cases changed again and again.
             Ten states account for almost half of the cases in our sample, and following them month
@@ -96,12 +103,20 @@ st.markdown("""When the first cases appear in our data in March 2020, Pennsylvan
             the period. After that, the bars shrink, and by mid-2024 only a handful of cases
             remain.""")
 
-### Bar chart ###
 with st.container(border=True):
     st.plotly_chart(bar_chart(df))
     st.caption("Bar chart for the states with the most cases of COVID across US over time")
 
+
 ### Map chart ###
+st.subheader("Where did we have the most COVID cases in the US")
+
 with st.container(border=True):
-    st.plotly_chart(map_chart(df))
+    view = st.segmented_control(
+        "View", ["Total", "By month"], default="Total", required=True
+    )
+    month = None
+    if view == "By month":
+        month = st.select_slider("Month", options=sorted(df["case_month"].unique()))
+    st.plotly_chart(map_chart(df, month))
     st.caption("Map chart with the total number of cases per state")
