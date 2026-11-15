@@ -62,9 +62,10 @@ def home():
             "static/images/home_outcomes.jpg",
             "Outcomes",
             "Selcuk",
-            """How serious the cases were. Grouped bars compare hospitalization and death rates
-            by age, a Sankey diagram follows patients from hospital to ICU to death, and a
-            parallel categories chart combines age, sex and underlying conditions.""",
+            """How serious the cases were. A waffle chart compares how many of every 100 cases end
+            up in hospital for any two profiles, or asks a what-if question of a logistic
+            regression. A parallel categories chart shows how age, sex, symptoms and case type
+            combine, and a mosaic shows who fills the hospital beds, wave by wave.""",
         )
 
     st.caption("""Photos (public domain, via Wikimedia Commons): United States at night, NASA Earth
