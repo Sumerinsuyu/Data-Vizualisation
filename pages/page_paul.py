@@ -83,6 +83,85 @@ def map_chart(df, month=None):
     )
 
 
+### Heatmap ###
+def count_cases_per_state_month(df):
+    return df.groupby(["res_state", "case_month"]).size().unstack(fill_value=0)
+
+
+def sort_by_peak_month(counts):
+    # "stable" keeps states that peak in the same month in alphabetical order
+    peak_months = counts.idxmax(axis=1).sort_values(kind="stable")
+    return counts.loc[peak_months.index]
+
+
+def share_of_peak(counts):
+    return counts.div(counts.max(axis=1), axis=0) * 100
+
+
+def build_heatmap(shares, counts, state):
+    fig = px.imshow(
+        shares,
+        color_continuous_scale=["#FFFFFF", PRIMARY],
+        aspect="auto",
+        height=1000,
+        title="Each state's monthly cases as a share of its own worst month",
+        labels={"x": "Month", "y": "State", "color": "% of peak"},
+    )
+    fig.update_traces(
+        customdata=counts.values,
+        hovertemplate="%{y}, %{x}<br>%{z:.0f}% of peak<br>%{customdata} cases<extra></extra>",
+    )
+    row = list(shares.index).index(state)
+    fig.add_hrect(y0=row - 0.5, y1=row + 0.5, line_color="#1a1a1a", line_width=2)
+    return fig
+
+
+def heatmap_chart(counts, state):
+    counts = sort_by_peak_month(counts)
+    shares = share_of_peak(counts)
+    return build_heatmap(shares, counts, state)
+
+
+### State details ###
+def state_monthly_cases(counts, state):
+    return counts.loc[state].reset_index(name="cases")
+
+
+def build_state_line(monthly, state):
+    peak = monthly.loc[monthly["cases"].idxmax()]
+    fig = px.line(
+        monthly,
+        x="case_month",
+        y="cases",
+        color_discrete_sequence=[PRIMARY],
+        title=f"Monthly cases in {state}",
+        labels={"case_month": "Month", "cases": "Cases"},
+    )
+    fig.add_scatter(
+        x=[peak["case_month"]],
+        y=[peak["cases"]],
+        mode="markers+text",
+        text=["Peak"],
+        textposition="top center",
+        marker={"color": PRIMARY, "size": 10},
+        showlegend=False,
+        hoverinfo="skip",
+    )
+    return fig
+
+
+def show_state_details(counts, state):
+    monthly = state_monthly_cases(counts, state)
+    peak = monthly.loc[monthly["cases"].idxmax()]
+
+    total_col, month_col, peak_col = st.columns(3)
+    total_col.metric("Total cases", f"{monthly['cases'].sum():,}")
+    month_col.metric("Peak month", peak["case_month"])
+    peak_col.metric("Cases in peak month", f"{peak['cases']:,}")
+
+    st.plotly_chart(build_state_line(monthly, state))
+
+
 df = load_data()
 st.write("# Geography and time")
 
@@ -120,3 +199,26 @@ with st.container(border=True):
         month = st.select_slider("Month", options=sorted(df["case_month"].unique()))
     st.plotly_chart(map_chart(df, month))
     st.caption("Map chart with the total number of cases per state")
+
+
+### Heatmap ###
+st.subheader("When did each wave hit each state?")
+st.markdown("""*Each row is one state, and each cell shows how close that month came to the state's
+            own worst month. The rows are sorted by peak month, so the waves can be followed as
+            they move across the country.*""")
+
+with st.container(border=True):
+    counts = count_cases_per_state_month(df)
+    states = sorted(counts.index)
+    biggest_state = df["res_state"].value_counts().idxmax()
+
+    # Empty spot kept above the selector: the heatmap needs the chosen state to outline its row
+    heatmap_area = st.container()
+    state = st.selectbox("State", states, index=states.index(biggest_state))
+
+    heatmap_area.plotly_chart(heatmap_chart(counts, state))
+    heatmap_area.caption("""Heatmap of monthly cases per state, as a share of each state's peak
+                         month. States with few rows in our sample (WV, VT, DC, WY) look patchy,
+                         and months are only roughly proportional within a state.""")
+
+    show_state_details(counts, state)
