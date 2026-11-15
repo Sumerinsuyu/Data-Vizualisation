@@ -1,9 +1,10 @@
 """Outcomes page: who ends up in hospital?
 
-Two views of the same question, each with its own angle:
+Three views of the same question, each with its own angle:
   1. Waffle chart         - hospitalizations per 100 cases: compare two profiles, or ask a what-if
                             question of a logistic regression
   2. Parallel categories  - how risk factors combine
+  3. Mosaic (Marimekko)   - who fills the hospital beds, wave by wave
 
 Only real records are used. A case counts only when its hospitalization status is
 known (hosp_yn is Yes or No); everything else is left out instead of guessed.
@@ -224,6 +225,8 @@ DEFAULTS = {
     "pc_color": "Outcome",
     "pc_min": 25,
     "pc_hover": "Hover a block",
+    "mo_spot": "All",
+    "mo_equal": False,
 }
 
 
@@ -233,10 +236,12 @@ def fresh(value):
 
 for _key, _value in DEFAULTS.items():
     st.session_state.setdefault(_key, fresh(_value))
+st.session_state.setdefault("reset_count", 0)
 
 
 def reset_view():
     st.session_state.update({k: fresh(v) for k, v in DEFAULTS.items()})
+    st.session_state["reset_count"] += 1  # a new mosaic key restarts its animation
 
 
 def set_state(**values):
@@ -253,7 +258,7 @@ head_right.button("Reset all controls", on_click=reset_view, help="Put every con
 st.markdown(
     """*Catching COVID-19 and landing in hospital are two very different stories. Using only the
     cases where hospitalization was actually recorded, this page shows how many of every 100 cases
-    end in hospital, and how risk factors combine.*"""
+    end in hospital, how risk factors combine, and who really fills the hospital beds.*"""
 )
 
 top_age = age_rates["rate"].idxmax()
@@ -791,6 +796,178 @@ with st.container(border=True):
 - A ribbon is a group of cases sharing the same combination; its thickness is the number of cases. **Red ribbons ended in hospital.**
 - Hover a block to light up every ribbon passing through it. Drag blocks to reorder them.
 - Thin ribbons are hidden below the threshold so the main routes stay readable.
+"""
+        )
+
+
+# =============================================================================
+# 3. MOSAIC (MARIMEKKO): WHO FILLS THE HOSPITAL BEDS?
+# =============================================================================
+FRAMES = ["All waves"] + WAVES
+FADED_OPACITY = 0.25
+BURDEN_MIN_CASES = 250  # a wave needs at least this many cases in the group before its share is quoted
+
+
+def mosaic_table(data, wave):
+    """Per age group: cases, hospitalized, rate, share of all cases and share of all hospitalizations."""
+    part = data if wave == "All waves" else data[data["wave"] == wave]
+    table = part.groupby("age_group").agg(n=("n", "sum"), k=("k", "sum")).reindex(AGE_ORDER).fillna(0)
+    total_n, total_k = table["n"].sum(), table["k"].sum()
+    table["rate"] = (table["k"] / table["n"] * 100).where(table["n"] > 0, 0.0)
+    table["share_cases"] = table["n"] / total_n * 100 if total_n else 0.0
+    table["share_hosp"] = table["k"] / total_k * 100 if total_k else 0.0
+    return table
+
+
+def mosaic_frame(table, equal_width, spotlight):
+    """Bars and annotations for one wave. Column width = share of cases, red height = hospitalization rate."""
+    widths = np.full(len(table), 100 / len(table)) if equal_width else table["share_cases"].to_numpy()
+    edges = np.concatenate([[0], np.cumsum(widths)])
+    centers = (edges[:-1] + edges[1:]) / 2
+    opacity = [1.0 if spotlight in ("All", age) else FADED_OPACITY for age in table.index]
+
+    hover_hosp, hover_rest, notes = [], [], []
+    for (age, row), center in zip(table.iterrows(), centers):
+        n, k = int(row["n"]), int(row["k"])
+        where = f"<b>Age {age}</b><br>{row['share_cases']:.1f}% of all cases, {row['share_hosp']:.1f}% of all hospitalizations"
+        hover_hosp.append(f"{where}<br>Hospitalized: {k:,} of {n:,} ({row['rate']:.1f}%)")
+        hover_rest.append(f"{where}<br>Not hospitalized: {n - k:,} of {n:,} ({100 - row['rate']:.1f}%)")
+        if n == 0:
+            continue
+        color = "#1a1a1a" if spotlight in ("All", age) else "#a0a0a0"
+        notes += [
+            dict(x=center, y=1, xref="x", yref="paper", yanchor="bottom", showarrow=False, font=dict(size=12, color=color),
+                 text=f"<b>{age}</b><br>{n:,} cases"),
+            dict(x=center, y=row["rate"], xref="x", yref="y", yanchor="bottom", yshift=2, showarrow=False, font=dict(size=12, color=color),
+                 text=f"<b>{row['rate']:.1f}%</b>"),
+            dict(x=center, y=0, xref="x", yref="paper", yanchor="top", yshift=-6, showarrow=False, font=dict(size=12, color=color),
+                 text=f"<b>{row['share_hosp']:.0f}%</b> of<br>hosp."),
+        ]
+
+    bar = dict(x=centers, width=widths, hoverinfo="text")
+    traces = [
+        go.Bar(y=table["rate"], name=OUTCOMES[0], marker=dict(color=PRIMARY, opacity=opacity, line=dict(color="white", width=1.5)), hovertext=hover_hosp, **bar),
+        go.Bar(y=100 - table["rate"], name=OUTCOMES[1], marker=dict(color=LIGHT, opacity=opacity, line=dict(color="white", width=1.5)), hovertext=hover_rest, **bar),
+    ]
+    return traces, notes
+
+
+def build_mosaic(data, equal_width, spotlight):
+    frames, first = [], None
+    for name in FRAMES:
+        traces, notes = mosaic_frame(mosaic_table(data, name), equal_width, spotlight)
+        frames.append(go.Frame(name=name, data=traces, layout=go.Layout(annotations=notes)))
+        first = first or (traces, notes)
+
+    play = dict(frame=dict(duration=1600, redraw=True), transition=dict(duration=700, easing="cubic-in-out"), fromcurrent=True)
+    stop = dict(frame=dict(duration=0, redraw=False), mode="immediate", transition=dict(duration=0))
+    fig = go.Figure(data=first[0], frames=frames)
+    fig.update_layout(
+        title=dict(text="Share of cases and of hospitalizations, by age group", x=0, y=0.97),
+        barmode="stack",
+        bargap=0,
+        height=680,
+        margin=dict(t=125, b=215, l=60, r=20),
+        annotations=first[1],
+        legend=dict(orientation="h", x=1, xanchor="right", y=-0.30, title_text=""),
+        updatemenus=[
+            dict(
+                type="buttons", direction="left", x=0, y=-0.30, xanchor="left", yanchor="top", showactive=False,
+                buttons=[dict(label="▶ Play waves", method="animate", args=[None, play]), dict(label="Pause", method="animate", args=[[None], stop])],
+            )
+        ],
+        sliders=[
+            dict(
+                active=0, x=0.0, len=1.0, y=-0.43, yanchor="top", currentvalue=dict(prefix="Wave: ", font=dict(size=14)),
+                steps=[
+                    dict(label=name, method="animate", args=[[name], dict(mode="immediate", frame=dict(duration=0, redraw=True), transition=dict(duration=500))])
+                    for name in FRAMES
+                ],
+            )
+        ],
+    )
+    fig.update_xaxes(range=[0, 100], showticklabels=False, showgrid=False, zeroline=False, title="Column width = share of all cases" if not equal_width else "Columns drawn at equal width", title_standoff=50)
+    fig.update_yaxes(range=[0, 100], ticksuffix="%", title="Share of the age group's cases")
+    return fig
+
+
+def burden_finding(data):
+    """Sentence about how much of the hospital burden the oldest group carries."""
+    old = AGE_ORDER[-1]
+    overall = mosaic_table(data, "All waves").loc[old]
+    text = (
+        f"people aged {old} are only **{overall['share_cases']:.0f}%** of cases but **{overall['share_hosp']:.0f}%** of hospitalizations. "
+        "Press play to watch the columns change from wave to wave."
+    )
+    # Only waves where the group has enough cases to say anything (the 2023+ wave does not).
+    by_wave = [(w.split(" (")[0], mosaic_table(data, w).loc[old]) for w in WAVES]
+    by_wave = [(w, r) for w, r in by_wave if r["n"] >= BURDEN_MIN_CASES]
+    if len(by_wave) >= 2:
+        shares = [r["share_hosp"] for _, r in by_wave]
+        names = ", ".join(w for w, _ in by_wave)
+        text += f" In the waves with enough cases ({names}) they account for {min(shares):.0f}–{max(shares):.0f}% of hospitalizations."
+    return text
+
+
+def mosaic_numbers(data):
+    rows = []
+    for wave in FRAMES:
+        for age, row in mosaic_table(data, wave).iterrows():
+            rows.append(
+                {"Wave": wave, "Age group": age, "Cases": int(row["n"]), "Share of cases": row["share_cases"],
+                 "Hospitalized": int(row["k"]), "Share of hospitalizations": row["share_hosp"], "Rate": row["rate"]}
+            )
+    return pd.DataFrame(rows)
+
+
+st.subheader("Who fills the hospital beds?")
+st.markdown(f"> **Key finding:** {burden_finding(cases)}")
+
+with st.container(border=True):
+    mo1, mo2 = st.columns([3, 2])
+    spotlight = mo1.segmented_control(
+        "Spotlight an age group",
+        ["All"] + AGE_ORDER,
+        required=True,
+        key="mo_spot",
+        format_func=lambda v: "Everyone" if v == "All" else v,
+    )
+    equal_width = mo2.toggle("Equal-width columns", key="mo_equal", help="Draw every age group at the same width. The share of cases is still printed above each column.")
+
+    st.plotly_chart(build_mosaic(cases, equal_width, spotlight), key=f"mosaic_{st.session_state['reset_count']}", width="stretch")
+
+    if spotlight != "All":
+        row = mosaic_table(cases, "All waves").loc[spotlight]
+        st.markdown(
+            f"Across all waves, age **{spotlight}** is **{row['share_cases']:.1f}%** of cases but **{row['share_hosp']:.1f}%** of hospitalizations "
+            f"({row['rate']:.1f}% of them were hospitalized)."
+        )
+    st.caption(
+        "Column width is the share of all cases, the red part is the share hospitalized, and \"% of hosp.\" under each column is its share of all hospitalizations. "
+        "Waves are calendar periods, not variant sequencing; 2023+ rests on far fewer cases and recording practices changed."
+    )
+
+    with st.expander("Numbers behind the chart"):
+        st.dataframe(
+            mosaic_numbers(cases),
+            hide_index=True,
+            width="stretch",
+            column_config={
+                "Share of cases": st.column_config.NumberColumn(format="%.1f%%"),
+                "Share of hospitalizations": st.column_config.NumberColumn(format="%.1f%%"),
+                "Rate": st.column_config.ProgressColumn("Hospitalized (%)", format="%.1f%%", min_value=0, max_value=100),
+                "Cases": st.column_config.NumberColumn(format="%d"),
+                "Hospitalized": st.column_config.NumberColumn(format="%d"),
+            },
+        )
+
+    with st.expander("How to read this chart"):
+        st.markdown(
+            """
+- Each column is an age group. **Width** is its share of all cases; **height of the red part** is the share of its cases that ended in hospital.
+- So the **area** of a block is a number of people: a wide column with little red is many cases but few hospitalizations; a narrow column with a lot of red is the opposite.
+- The figure under each column is that group's share of *all* hospitalizations: the hospital burden.
+- Use the slider or press play to move through the pandemic waves; spotlight an age group to follow one column.
 """
         )
 
