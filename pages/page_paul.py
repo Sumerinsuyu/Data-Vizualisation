@@ -168,10 +168,10 @@ st.markdown("""*Between January 2020 and May 2024, COVID-19 did not hit every st
             time or with the same strength. This page follows the virus across the country with
             three charts: which state led each month, where the cases piled up, and when each wave
             reached each state.*""")
-st.markdown("""California, Texas and New York hold 28% of the cases in our sample of about 100,000,
-            and the ten biggest states hold 55%. Following those ten states month by month, the
-            lead keeps moving. California is first most often, in 21 of the 52 months, ahead of
-            Texas (12) and New York (10).""")
+st.markdown("""California, Texas and New York hold 30% of the cases in our sample of about 88,000,
+            and the ten biggest states hold 56%. Following those ten states month by month, the
+            lead keeps moving. California is first most often, in 24 of the 52 months, ahead of
+            Texas (11) and New York (9).""")
 
 ### Bar chart ###
 st.subheader("A shifting map: which state carried the pandemic, month by month")

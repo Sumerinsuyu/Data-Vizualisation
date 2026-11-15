@@ -24,7 +24,7 @@ def home():
 
     st.markdown("""This dashboard explores COVID-19 cases in the United States through the CDC's
                 *COVID-19 Case Surveillance Public Use Data with Geography*. Our sample holds about
-                100,000 cases from January 2020 to May 2024, covering the 50 states and Washington
+                88,000 cases from January 2020 to May 2024, covering the 50 states and Washington
                 DC. Each state is represented in proportion to its real number of cases, and rows
                 missing the month, state, age group or sex were removed.""")
     st.markdown("""The dashboard is split into three pages. Each one looks at the same cases from a
