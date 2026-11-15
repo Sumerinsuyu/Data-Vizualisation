@@ -1,8 +1,9 @@
 """Outcomes page: who ends up in hospital?
 
-A view of the same question:
+Two views of the same question, each with its own angle:
   1. Waffle chart         - hospitalizations per 100 cases: compare two profiles, or ask a what-if
                             question of a logistic regression
+  2. Parallel categories  - how risk factors combine
 
 Only real records are used. A case counts only when its hospitalization status is
 known (hosp_yn is Yes or No); everything else is left out instead of guessed.
@@ -31,6 +32,23 @@ CASE_TYPES = list(CASE_MAP.values())
 OUTCOMES = ["Hospitalized", "Not hospitalized"]
 # Calendar periods (approximate, not variant sequencing): used to see how severity moved over time.
 WAVES = ["Early (to Jun 2021)", "Delta (Jul–Nov 2021)", "Omicron (Dec 2021–22)", "Late (2023+)"]
+
+# Column of the `cases` table behind every selectable dimension, and its category order.
+DIM_COL = {
+    "Age group": "age_group",
+    "Sex": "sex",
+    "Symptoms": "symptom_status",
+    "Case type": "current_status",
+    "Hospitalized": "outcome",
+}
+ORDER = {
+    "age_group": AGE_ORDER,
+    "sex": SEXES,
+    "symptom_status": SYMPTOMS,
+    "current_status": CASE_TYPES,
+    "outcome": OUTCOMES,
+    "wave": WAVES,
+}
 
 LIGHT = "#d9d9d9"
 SMALL_GROUP = 100  # below this many cases a rate is shaky
@@ -202,6 +220,10 @@ DEFAULTS = {
     "wi_wave": "Early (to Jun 2021)",
     "wi_factor": "Age group",
     "wi_value": "65+",
+    "pc_dims": ["Age group", "Sex", "Symptoms", "Hospitalized"],
+    "pc_color": "Outcome",
+    "pc_min": 25,
+    "pc_hover": "Hover a block",
 }
 
 
@@ -231,7 +253,7 @@ head_right.button("Reset all controls", on_click=reset_view, help="Put every con
 st.markdown(
     """*Catching COVID-19 and landing in hospital are two very different stories. Using only the
     cases where hospitalization was actually recorded, this page shows how many of every 100 cases
-    end in hospital, and how that changes with age, sex, symptoms, case type and wave.*"""
+    end in hospital, and how risk factors combine.*"""
 )
 
 top_age = age_rates["rate"].idxmax()
@@ -622,6 +644,153 @@ with st.container(border=True):
 - This is a **waffle chart** (a unit chart): every square is one case out of 100, filled from the bottom left. The axis on the left counts cases, so you can read the rate straight off it.
 - **Compare two profiles** shows observed rates. **Dark red** squares are the rate, rounded to whole cases; **pale red** squares show how much higher the true rate could plausibly be (the upper end of the 95% interval): a wide pale band means few cases behind the rate. The ratio compares the two rates; if its interval includes 1, the difference could be chance. It is a plain comparison and does not adjust for other differences between the groups (for example their age mix).
 - **What if?** uses a logistic regression to estimate the risk of *cases like this*. Describe a person, change one thing, and see how the estimate moves. The table ranks every single change by how much it moves the estimate.
+"""
+        )
+
+
+# =============================================================================
+# 2. PARALLEL CATEGORIES: HOW RISK FACTORS COMBINE
+# =============================================================================
+def build_parcats(data, dims, color_by, min_cases, hover_on):
+    cols = [DIM_COL[d] for d in dims]
+    if "symptom_status" in cols:
+        data = data[data["symptom_status"] != "Unknown"]
+
+    # Hide thin combinations of the chosen factors (the outcome itself never counts as a factor).
+    factor_cols = [c for c in cols if c != "outcome"]
+    totals = data.groupby(factor_cols)["n"].transform("sum")
+    shown = data[totals >= min_cases]
+    if shown.empty:
+        return None, None, data["n"].sum(), 0
+
+    keys = list(dict.fromkeys(cols + ["outcome", "age_group"] if color_by == "Age group" else cols + ["outcome"]))
+    grouped = shown.groupby(keys, as_index=False).agg(n=("n", "sum"), k=("k", "sum"))
+
+    if color_by == "Age group":
+        color = grouped["age_group"].map({a: i for i, a in enumerate(AGE_ORDER)})
+        colorscale = [[0, "#d9d9d9"], [0.34, "#a8a8a8"], [0.67, "#e07a8c"], [1, PRIMARY]]
+        cmin, cmax = 0, len(AGE_ORDER) - 1
+    else:
+        color = (grouped["outcome"] == OUTCOMES[0]).astype(int)
+        colorscale = [[0, "rgba(170, 170, 170, 0.5)"], [1, PRIMARY]]
+        cmin, cmax = 0, 1
+
+    fig = go.Figure(
+        go.Parcats(
+            dimensions=[
+                go.parcats.Dimension(
+                    values=grouped[DIM_COL[d]],
+                    label="Outcome" if d == "Hospitalized" else d,  # avoids a "Hospitalized" title above a "Hospitalized" block
+                    categoryorder="array",
+                    categoryarray=ORDER[DIM_COL[d]],
+                )
+                for d in dims
+            ],
+            counts=grouped["n"],
+            line=dict(color=color, colorscale=colorscale, cmin=cmin, cmax=cmax, shape="hspline"),
+            hoveron=hover_on,
+            hoverinfo="count+probability",
+            arrangement="freeform",
+            labelfont=dict(size=14),
+            tickfont=dict(size=12),
+        )
+    )
+    fig.update_layout(
+        title=dict(text="How " + ", ".join(d.lower() for d in dims) + " combine, coloured by " + color_by.lower(), x=0),
+        height=560,
+        margin=dict(t=70, b=30, l=60, r=120),
+    )
+    return fig, shown, data["n"].sum(), shown["n"].sum()
+
+
+def combination_rates(shown, dims, min_cases):
+    """Hospitalization rate of every combination of the chosen factors (outcome excluded)."""
+    factor_cols = [DIM_COL[d] for d in dims if d != "Hospitalized"]
+    if not factor_cols:
+        return pd.DataFrame()
+    table = rate_table(shown, factor_cols)
+    return table[table["n"] >= min_cases].sort_values("rate", ascending=False)
+
+
+PC_VIEWS = {
+    "Age and outcome": ["Age group", "Hospitalized"],
+    "Who is at risk": ["Age group", "Sex", "Symptoms", "Hospitalized"],
+    "Case profile": ["Case type", "Symptoms", "Hospitalized"],
+    "Everything": ["Age group", "Sex", "Symptoms", "Case type", "Hospitalized"],
+}
+
+st.subheader("Risk factors stack up")
+st.markdown(
+    "> **Key finding:** no single factor tells the whole story. Age, symptoms and case type "
+    "each shift the odds, and the red ribbons concentrate where several of them line up."
+)
+
+with st.container(border=True):
+    st.caption("Quick views")
+    view_cols = st.columns(len(PC_VIEWS))
+    for col, (name, view_dims) in zip(view_cols, PC_VIEWS.items()):
+        col.button(name, key=f"pc_view_{name}", on_click=set_state, kwargs=dict(pc_dims=view_dims), width="stretch")
+
+    p1, p2, p3 = st.columns([3, 1.6, 1.4])
+    dims = p1.multiselect(
+        "Factors to connect (in the order you pick them)",
+        list(DIM_COL),
+        key="pc_dims",
+        help="You can also drag the columns and the categories inside the chart.",
+    )
+    color_by = p2.segmented_control("Colour ribbons by", ["Outcome", "Age group"], required=True, key="pc_color")
+    min_cases = p3.slider("Hide combinations under (cases)", 0, 300, step=5, key="pc_min", help="Removes thin ribbons so the main routes stay readable.")
+    hover_label = st.segmented_control(
+        "Hovering highlights",
+        ["Hover a block", "Hover a ribbon"],
+        required=True,
+        key="pc_hover",
+        help="Block: every ribbon passing through the block you point at, with that block's total. Ribbon: only the ribbons of the colour you point at (with Outcome colours, red = hospitalized, grey = not), so you can count each colour separately.",
+    )
+
+    if len(dims) < 2:
+        st.info("Pick at least two factors to draw the diagram.")
+    else:
+        fig_pc, shown, total_n, shown_n = build_parcats(cases, dims, color_by, min_cases, "category" if hover_label == "Hover a block" else "color")
+        if fig_pc is None:
+            st.info("No combination has that many cases. Lower the threshold.")
+        else:
+            st.plotly_chart(fig_pc, width="stretch")
+            ranked = combination_rates(shown, dims, max(min_cases, 1))
+            solid = ranked[ranked["n"] >= SMALL_GROUP]  # a rate from a handful of cases should not be called "highest" or "lowest"
+            if len(solid) >= 2:
+                label = lambda row: " · ".join(str(row[DIM_COL[d]]) for d in dims if d != "Hospitalized")  # noqa: E731
+                top_row, bottom_row = solid.iloc[0], solid.iloc[-1]
+                st.markdown(
+                    f"Highest risk: **{label(top_row)}** with **{top_row['rate']:.1f}%** hospitalized (n={int(top_row['n']):,}). "
+                    f"Lowest: **{label(bottom_row)}** with **{bottom_row['rate']:.1f}%** (n={int(bottom_row['n']):,})."
+                )
+            st.caption(
+                f"Showing {shown_n:,} of {total_n:,} cases with known values for the chosen factors "
+                f"({shown_n / total_n * 100:.0f}%). Ribbon thickness is the number of cases; in a tooltip, P is the share of all cases shown."
+            )
+            if len(ranked):
+                with st.expander("Rates behind the ribbons"):
+                    out = ranked.rename(columns={"n": "Cases", "k": "Hospitalized", "rate": "Hospitalized (%)", "lo": "Lower 95%", "hi": "Upper 95%"})
+                    out = out.rename(columns={DIM_COL[d]: d for d in dims})
+                    st.dataframe(
+                        out,
+                        hide_index=True,
+                        width="stretch",
+                        column_config={
+                            "Hospitalized (%)": st.column_config.ProgressColumn(format="%.1f%%", min_value=0, max_value=float(max(out["Hospitalized (%)"].max(), 5))),
+                            "Lower 95%": st.column_config.NumberColumn(format="%.1f%%"),
+                            "Upper 95%": st.column_config.NumberColumn(format="%.1f%%"),
+                        },
+                    )
+
+    with st.expander("How to read this chart"):
+        st.markdown(
+            """
+- Every column is a factor; every block in it is a category (e.g. a sex, an age group).
+- A ribbon is a group of cases sharing the same combination; its thickness is the number of cases. **Red ribbons ended in hospital.**
+- Hover a block to light up every ribbon passing through it. Drag blocks to reorder them.
+- Thin ribbons are hidden below the threshold so the main routes stay readable.
 """
         )
 
