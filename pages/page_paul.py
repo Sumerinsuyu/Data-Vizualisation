@@ -164,23 +164,19 @@ def show_state_details(counts, state):
 
 df = load_data()
 st.write("# Geography and time")
+st.markdown("""*Between January 2020 and May 2024, COVID-19 did not hit every state at the same
+            time or with the same strength. This page follows the virus across the country with
+            three charts: which state led each month, where the cases piled up, and when each wave
+            reached each state.*""")
+st.markdown("""California, Texas and New York hold 28% of the cases in our sample of about 100,000,
+            and the ten biggest states hold 55%. Following those ten states month by month, the
+            lead keeps moving. California is first most often, in 21 of the 52 months, ahead of
+            Texas (12) and New York (10).""")
 
 ### Bar chart ###
 st.subheader("A shifting map: which state carried the pandemic, month by month")
-st.markdown("""*Over four years, the state with the most COVID-19 cases changed again and again.
-            Ten states account for almost half of the cases in our sample, and following them month
-            by month shows how the virus moved across the country.*""")
-st.markdown("""When the first cases appear in our data in March 2020, Pennsylvania is in front, with
-            only 25 cases. A month later Florida takes the lead, and by July 2020 Ohio is ahead.
-            No single state stays on top for long in the first year. Texas then becomes the most
-            consistent leader. It is first in 12 of the 52 months, including the whole winter of
-            2020–21 and again in August 2021. New York comes next, leading in 9 months. As the virus
-            spreads, the lead keeps moving: North Carolina in September 2021, Illinois in
-            December 2021. Then January 2022 breaks every record. During the Omicron wave, the
-            sample records 16,569 cases in a single month, nearly three times its next-highest
-            month. California's bar reaches 1,084 cases, the highest of any state in any month of
-            the period. After that, the bars shrink, and by mid-2024 only a handful of cases
-            remain.""")
+st.markdown("""*The ten states with the most cases hold more than half of our sample. Following
+            them month by month shows how the lead moved from one state to another.*""")
 
 with st.container(border=True):
     st.plotly_chart(bar_chart(df))
@@ -212,7 +208,6 @@ with st.container(border=True):
     states = sorted(counts.index)
     biggest_state = df["res_state"].value_counts().idxmax()
 
-    # Empty spot kept above the selector: the heatmap needs the chosen state to outline its row
     heatmap_area = st.container()
     state = st.selectbox("State", states, index=states.index(biggest_state))
 
