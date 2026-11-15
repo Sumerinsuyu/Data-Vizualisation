@@ -23,7 +23,7 @@ It replaces "Missing" and "Unknown" with empty values and drops rows without a m
 - **Home:** project intro and links to each page.
 - **Geography and time (Paul):** animated bar chart of the top 10 states, choropleth map with a month slider, heatmap of each state's waves with a state picker.
 - **Demography (Ali):** line chart of cases by age group, sunburst of age, sex and death, treemap of race, ethnicity and hospitalization.
-- **Outcomes (Selcuk):** grouped bar chart of hospitalization and death rates by age, Sankey diagram from hospital to ICU to death, parallel categories chart of risk factors.
+- **Outcomes (Selcuk):** waffle chart of hospitalizations per 100 cases (compare two profiles, or a what-if mode backed by a logistic regression), parallel categories chart of risk factors, mosaic chart of who fills the hospital beds, wave by wave.
 
 ## Setup
 
@@ -52,4 +52,4 @@ streamlit run app.py
 
 - **Paul:** dataset script and cleaning, home page, Geography and time page (bar chart, map, heatmap).
 - **Ali:** Demography page (line chart, sunburst, treemap, page filters).
-- **Selcuk:** Outcomes page.
+- **Selcuk:** Outcomes page: waffle chart with a what-if mode (logistic regression with scikit-learn), parallel categories chart and mosaic chart; hospitalization analysis with confidence intervals and a cross-validated risk model.
